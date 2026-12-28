@@ -15,14 +15,8 @@
     },
     "backend": {
       "root": "backend/",
-      "framework": "fastapi",
-      "entrypoint": "main:app",
-      "functions": {
-        "main.py": {
-          "maxDuration": 300,
-          "excludeFiles": "{tests/**,models/**}"
-        }
-      },
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel",
       "routes": [
         {
           "src": "/ai-engine/(.*)",
