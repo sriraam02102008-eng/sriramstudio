@@ -1,19 +1,43 @@
+function resolveRawAiUrl(): string {
+  const candidates = [
+    process.env.PYTHON_AI_URL,
+    process.env.PYTHONAI_URL,
+    process.env.BACKEND_AI_URL,
+  ];
+  for (const candidate of candidates) {
+    let val = typeof candidate === "string" ? candidate.trim() : "";
+    if (!val) continue;
+    if (
+      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+    ) {
+      val = val.slice(1, -1).trim();
+    }
+    if (!val) continue;
+    if (!/^https?:\/\//i.test(val)) {
+      val = `https://${val}`;
+    }
+    return val.replace(/\/+$/, "");
+  }
+  return "";
+}
+
 export function isCloudRuntime(): boolean {
-  const url = (process.env.PYTHON_AI_URL || "").trim();
+  const url = resolveRawAiUrl();
   const pointsToLocal =
     !url || url.includes("127.0.0.1") || url.includes("localhost");
   return Boolean(process.env.VERCEL) || !pointsToLocal;
 }
 
 export function isAiUrlConfigured(): boolean {
-  if (process.env.PYTHON_AI_URL?.trim()) return true;
+  if (resolveRawAiUrl()) return true;
   return !process.env.VERCEL;
 }
 
 export function getPythonAiUrl(): string {
-  const configured = process.env.PYTHON_AI_URL?.trim();
+  const configured = resolveRawAiUrl();
   if (configured) {
-    return configured.replace(/\/+$/, "");
+    return configured;
   }
   return "http://127.0.0.1:8000";
 }
@@ -31,9 +55,9 @@ export async function callPythonForm<T>(
   formData: FormData,
   timeoutMs = 120_000
 ): Promise<T> {
-  if (process.env.VERCEL && !process.env.PYTHON_AI_URL?.trim()) {
+  if (process.env.VERCEL && !resolveRawAiUrl()) {
     throw new PythonAiError(
-      "AI Engine URL (PYTHON_AI_URL) is not configured in Vercel Environment Variables yet.",
+      "AI Engine URL (PYTHON_AI_URL / PYTHONAI_URL) is not configured in Vercel Environment Variables yet.",
       503
     );
   }
@@ -97,12 +121,12 @@ export async function checkPythonHealth(): Promise<{
 }> {
   const mode: "cloud" | "local" = isCloudRuntime() ? "cloud" : "local";
 
-  if (process.env.VERCEL && !process.env.PYTHON_AI_URL?.trim()) {
+  if (process.env.VERCEL && !resolveRawAiUrl()) {
     return {
       online: false,
       mode: "cloud",
       configured: false,
-      error: "PYTHON_AI_URL is not set in Vercel Environment Variables.",
+      error: "PYTHON_AI_URL (or PYTHONAI_URL) is not set in Vercel Environment Variables.",
     };
   }
 
@@ -115,7 +139,7 @@ export async function checkPythonHealth(): Promise<{
 
   for (const url of candidates) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 15_000);
     try {
       const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
       if (res.ok) {

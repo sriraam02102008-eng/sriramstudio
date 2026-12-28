@@ -5,7 +5,8 @@ pydantic>=2.9.0
 pillow>=11.0.0
 numpy>=2.0.0
 scipy>=1.14.0
-opencv-contrib-python>=4.10.0
+opencv-contrib-python>=4.10.0; sys_platform != "linux"
+opencv-contrib-python-headless>=4.10.0; sys_platform == "linux"
 mediapipe>=0.10.20
 rembg>=2.0.60
 onnxruntime>=1.20.0

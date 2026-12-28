@@ -141,3 +141,13 @@ def test_api_health_and_vercel_cors():
     r_legacy = client.get("/health")
     assert r_legacy.status_code == 200
     assert r_legacy.json()["service"] == "SRIRAAM STUDIO AI Engine"
+
+    r_preview = client.get(
+        "/health",
+        headers={"Origin": "https://sriramstudio-git-main-sri-9a19.vercel.app"},
+    )
+    assert r_preview.status_code == 200
+    assert (
+        r_preview.headers.get("access-control-allow-origin")
+        == "https://sriramstudio-git-main-sri-9a19.vercel.app"
+    )

@@ -18,11 +18,15 @@ FACE_LANDMARKER_URL = (
 )
 
 
+VERCEL_PREVIEW_ORIGIN_REGEX = r"^https://sriramstudio(?:-[a-z0-9-]+)?\.vercel\.app$"
+
+
 def get_allowed_origins() -> list[str]:
     defaults = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "https://sriramstudio.vercel.app",
+        "https://sriramstudio-sri-9a19.vercel.app",
     ]
     raw = os.getenv("ALLOWED_ORIGINS", "") or os.getenv("FRONTEND_URL", "")
     extra = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]

@@ -1,4 +1,7 @@
+from contextlib import asynccontextmanager
 import json
+import logging
+import os
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -10,6 +13,8 @@ from app.config import (
     DEFAULT_PASSPORT_WIDTH_CM,
     DEFAULT_SEGMENTATION_MODEL,
     FACE_LANDMARKER_PATH,
+    U2NET_DIR,
+    VERCEL_PREVIEW_ORIGIN_REGEX,
     get_allowed_origins,
 )
 from app.schemas import (
@@ -25,11 +30,33 @@ from app.services.passport_service import process_passport_photo
 from app.services.segmentation_service import REMBG_AVAILABLE, is_model_cached
 from app.services.sheet_service import generate_passport_sheet
 
-app = FastAPI(title="SRIRAAM STUDIO AI Engine", version="1.0.0")
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("sriraam.ai")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    logger.info(
+        "Starting SRIRAAM STUDIO AI Engine (u2net_dir=%s, rembg=%s, u2net_cached=%s, face_landmarker=%s, cors_origins=%s)",
+        U2NET_DIR,
+        REMBG_AVAILABLE,
+        is_model_cached(DEFAULT_SEGMENTATION_MODEL),
+        FACE_LANDMARKER_PATH.exists(),
+        get_allowed_origins(),
+    )
+    yield
+    logger.info("Shutting down SRIRAAM STUDIO AI Engine")
+
+
+app = FastAPI(title="SRIRAAM STUDIO AI Engine", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
+    allow_origin_regex=VERCEL_PREVIEW_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
@@ -170,10 +197,20 @@ async def ai_passport_process(
             quality=quality,
             segmentation_model=segmentation_model,
         )
+        logger.info(
+            "Processed passport photo mode=%s size=%sx%s dpi=%s face_detected=%s",
+            mode,
+            result.get("pixel_width"),
+            result.get("pixel_height"),
+            dpi,
+            result.get("face_detected"),
+        )
         return PassportProcessResponse(**result)
     except ImageValidationError as exc:
+        logger.warning("Passport validation error: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("Passport processing failed")
         raise HTTPException(status_code=500, detail=f"AI processing failed: {exc}") from exc
 
 
@@ -203,10 +240,18 @@ async def ai_multiple_sheet(
             sheet_dpi=sheet_dpi,
             cut_guides=cut_guides,
         )
+        logger.info(
+            "Generated passport print sheet paper=%s copies=%s pages=%s",
+            paper_size,
+            copies,
+            result.get("pages_count"),
+        )
         return SheetGenerateResponse(**result)
     except (ImageValidationError, ValueError) as exc:
+        logger.warning("Sheet generation validation error: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("Sheet generation failed")
         raise HTTPException(status_code=500, detail=f"Sheet generation failed: {exc}") from exc
 
 
@@ -232,8 +277,11 @@ async def ai_photo_cleanup(
             brightness=brightness,
             contrast=contrast,
         )
+        logger.info("Completed photo cleanup size=%sx%s", result.get("width"), result.get("height"))
         return CleanupProcessResponse(**result)
     except ImageValidationError as exc:
+        logger.warning("Photo cleanup validation error: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("Photo cleanup failed")
         raise HTTPException(status_code=500, detail=f"Photo cleanup failed: {exc}") from exc

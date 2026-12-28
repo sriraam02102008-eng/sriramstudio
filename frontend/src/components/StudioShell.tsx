@@ -88,6 +88,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [searchOpen, searchQuery]);
 
+  const aiLoading = health === null;
   const aiOnline = health?.aiEngine?.online ?? false;
   const aiMode = health?.aiEngine?.mode ?? "local";
   const aiConfigured = health?.aiEngine?.configured ?? true;
@@ -232,10 +233,16 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             {!collapsed && (
               <div className="min-w-0">
                 <div className="truncate font-semibold">
-                  {aiOnline ? "AI Engine Ready" : "AI Engine Offline"}
+                  {aiLoading
+                    ? "Checking AI Engine..."
+                    : aiOnline
+                    ? "AI Engine Ready"
+                    : "AI Engine Offline"}
                 </div>
                 <div className="truncate text-[11px] text-[var(--text-secondary)]">
-                  {aiOnline
+                  {aiLoading
+                    ? "Connecting to backend..."
+                    : aiOnline
                     ? aiMode === "cloud"
                       ? "Render AI + rembg live"
                       : "OpenCV + rembg live"
