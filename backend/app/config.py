@@ -3,7 +3,14 @@ import os
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_ROOT.parent
-MODELS_DIR = BACKEND_ROOT / "models"
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+
+_env_models = os.getenv("MODELS_DIR", "").strip()
+MODELS_DIR = (
+    Path(_env_models)
+    if _env_models
+    else (Path("/tmp/sriraam-models") if IS_VERCEL else (BACKEND_ROOT / "models"))
+)
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 _env_u2net = os.getenv("U2NET_HOME", "").strip()

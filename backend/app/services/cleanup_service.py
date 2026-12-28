@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from app.config import IS_VERCEL
 from app.services.image_io import (
     encode_jpeg_with_dpi,
     encode_png_with_dpi,
@@ -131,6 +132,12 @@ def cleanup_old_photo(
         operations.append("manual_tone_adjustment")
 
     out_pil = rgb_array_to_pil(work)
+    if IS_VERCEL and max(out_pil.width, out_pil.height) > 1350:
+        scale = 1350 / max(out_pil.width, out_pil.height)
+        out_pil = out_pil.resize(
+            (max(1, round(out_pil.width * scale)), max(1, round(out_pil.height * scale))),
+            Image.Resampling.LANCZOS,
+        )
     jpeg_bytes = encode_jpeg_with_dpi(out_pil, dpi=300, quality=96)
     png_bytes = encode_png_with_dpi(out_pil, dpi=300)
 

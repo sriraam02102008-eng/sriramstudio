@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from app.config import DEFAULT_SEGMENTATION_MODEL
+from app.config import DEFAULT_SEGMENTATION_MODEL, IS_VERCEL
 from app.services.face_service import (
     FaceAnalysis,
     analyze_face,
@@ -347,9 +347,14 @@ def process_passport_photo(
 
     print_pil = full_pil.resize((px_w, px_h), Image.Resampling.LANCZOS)
 
+    full_res_pil = full_pil
+    if IS_VERCEL and full_pil.height > 1500:
+        scale_w = max(px_w, round(1500 * target_aspect))
+        full_res_pil = full_pil.resize((scale_w, 1500), Image.Resampling.LANCZOS)
+
     jpeg_bytes = encode_jpeg_with_dpi(print_pil, dpi=dpi, quality=quality)
     png_bytes = encode_png_with_dpi(print_pil, dpi=dpi)
-    full_res_bytes = encode_png_with_dpi(full_pil, dpi=max(300, dpi))
+    full_res_bytes = encode_png_with_dpi(full_res_pil, dpi=max(300, dpi))
     preview_bytes = encode_jpeg_with_dpi(preview_pil, dpi=dpi, quality=95)
 
     return {

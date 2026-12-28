@@ -30,7 +30,20 @@ def get_rembg_session(model_name: str = DEFAULT_SEGMENTATION_MODEL):
             "rembg is not installed. Run `pip install rembg onnxruntime` in backend/.venv."
         )
     if model_name not in _SESSIONS:
-        _SESSIONS[model_name] = new_session(model_name)
+        sess_opts = None
+        try:
+            import onnxruntime as ort
+
+            sess_opts = ort.SessionOptions()
+            sess_opts.enable_cpu_mem_arena = False
+            sess_opts.intra_op_num_threads = 1
+        except Exception:
+            sess_opts = None
+        _SESSIONS[model_name] = (
+            new_session(model_name, sess_opts=sess_opts)
+            if sess_opts is not None
+            else new_session(model_name)
+        )
     return _SESSIONS[model_name]
 
 
