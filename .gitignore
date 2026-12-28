@@ -1,0 +1,29 @@
+# Dependencies & Virtual Environments
+node_modules/
+frontend/node_modules/
+backend/.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Next.js Build & Environment
+frontend/.next/
+frontend/out/
+frontend/.env
+.env
+.env.local
+
+# Private Customer Photos, Backups & Local Database (NEVER commit customer data)
+storage/
+data/
+*.db
+*.db-journal
+
+# Large Cached AI Models (auto-downloaded locally on setup; >100MB exceeds GitHub limit)
+backend/models/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,228 @@
+import json
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import (
+    DEFAULT_PASSPORT_DPI,
+    DEFAULT_PASSPORT_HEIGHT_CM,
+    DEFAULT_PASSPORT_WIDTH_CM,
+    DEFAULT_SEGMENTATION_MODEL,
+    FACE_LANDMARKER_PATH,
+)
+from app.schemas import (
+    CleanupProcessResponse,
+    HealthResponse,
+    ModelStatus,
+    PassportProcessResponse,
+    SheetGenerateResponse,
+)
+from app.services.cleanup_service import cleanup_old_photo
+from app.services.image_io import ImageValidationError, validate_and_decode_image
+from app.services.passport_service import process_passport_photo
+from app.services.segmentation_service import REMBG_AVAILABLE, is_model_cached
+from app.services.sheet_service import generate_passport_sheet
+
+app = FastAPI(title="SRIRAAM STUDIO AI Engine", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", response_model=HealthResponse)
+def health_check():
+    notes: list[str] = []
+
+    try:
+        import cv2
+        cv_ok = True
+        cv_ver = cv2.__version__
+    except Exception:
+        cv_ok = False
+        cv_ver = None
+        notes.append("OpenCV (cv2) is missing.")
+
+    try:
+        import mediapipe as mp
+        mp_ok = True
+        mp_ver = getattr(mp, "__version__", "installed")
+    except Exception:
+        mp_ok = False
+        mp_ver = None
+        notes.append("MediaPipe is not installed; falling back to OpenCV Haar detection.")
+
+    try:
+        import onnxruntime
+        ort_ok = True
+    except Exception:
+        ort_ok = False
+        notes.append("ONNX Runtime is not installed.")
+
+    try:
+        import PIL
+        pil_ok = True
+    except Exception:
+        pil_ok = False
+        notes.append("Pillow is missing.")
+
+    try:
+        import reportlab
+        rl_ok = True
+    except Exception:
+        rl_ok = False
+        notes.append("ReportLab is missing; PDF export requires reportlab.")
+
+    fl_ok = FACE_LANDMARKER_PATH.exists()
+    if mp_ok and not fl_ok:
+        notes.append("MediaPipe face_landmarker.task not yet downloaded (downloads automatically on first face pass).")
+
+    seg_cached = is_model_cached(DEFAULT_SEGMENTATION_MODEL)
+    if REMBG_AVAILABLE and not seg_cached:
+        notes.append(f"Segmentation model {DEFAULT_SEGMENTATION_MODEL}.onnx not yet cached.")
+
+    status = "ok" if (cv_ok and pil_ok and REMBG_AVAILABLE and ort_ok) else "degraded"
+
+    return HealthResponse(
+        status=status,
+        service="SRIRAAM STUDIO AI Engine",
+        models=ModelStatus(
+            opencv=cv_ok,
+            opencv_version=cv_ver,
+            mediapipe=mp_ok,
+            mediapipe_version=mp_ver,
+            face_landmarker_model=fl_ok,
+            rembg=REMBG_AVAILABLE,
+            onnxruntime=ort_ok,
+            u2net_human_seg_cached=seg_cached,
+            pillow=pil_ok,
+            reportlab=rl_ok,
+        ),
+        notes=notes,
+    )
+
+
+@app.post("/ai/passport-process", response_model=PassportProcessResponse)
+async def ai_passport_process(
+    file: UploadFile = File(...),
+    mode: str = Form("original"),
+    width_cm: float = Form(DEFAULT_PASSPORT_WIDTH_CM),
+    height_cm: float = Form(DEFAULT_PASSPORT_HEIGHT_CM),
+    dpi: int = Form(DEFAULT_PASSPORT_DPI),
+    bg_color: str = Form("#FFFFFF"),
+    auto_align: bool = Form(True),
+    manual_rotation_deg: float = Form(0.0),
+    manual_crop_json: Optional[str] = Form(None),
+    brightness: float = Form(0.0),
+    contrast: float = Form(0.0),
+    sharpness: float = Form(0.25),
+    quality: int = Form(95),
+    segmentation_model: str = Form(DEFAULT_SEGMENTATION_MODEL),
+):
+    if mode not in ("original", "white"):
+        raise HTTPException(status_code=400, detail="mode must be 'original' or 'white'.")
+    if not (1.0 <= width_cm <= 15.0 and 1.0 <= height_cm <= 20.0):
+        raise HTTPException(status_code=400, detail="Invalid passport physical dimensions.")
+    if not (100 <= dpi <= 600):
+        raise HTTPException(status_code=400, detail="DPI must be between 100 and 600.")
+
+    manual_crop = None
+    if manual_crop_json:
+        try:
+            parsed = json.loads(manual_crop_json)
+            if isinstance(parsed, dict):
+                manual_crop = parsed
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Invalid manual_crop_json format.") from exc
+
+    raw = await file.read()
+    try:
+        pil_img = validate_and_decode_image(raw, file.content_type)
+        result = process_passport_photo(
+            pil_img=pil_img,
+            mode=mode,
+            width_cm=width_cm,
+            height_cm=height_cm,
+            dpi=dpi,
+            bg_color=bg_color,
+            auto_align=auto_align,
+            manual_rotation_deg=manual_rotation_deg,
+            manual_crop=manual_crop,
+            brightness=brightness,
+            contrast=contrast,
+            sharpness=sharpness,
+            quality=quality,
+            segmentation_model=segmentation_model,
+        )
+        return PassportProcessResponse(**result)
+    except ImageValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AI processing failed: {exc}") from exc
+
+
+@app.post("/ai/multiple-sheet", response_model=SheetGenerateResponse)
+async def ai_multiple_sheet(
+    file: UploadFile = File(...),
+    copies: int = Form(8),
+    paper_size: str = Form("4x6"),
+    photo_w_cm: float = Form(DEFAULT_PASSPORT_WIDTH_CM),
+    photo_h_cm: float = Form(DEFAULT_PASSPORT_HEIGHT_CM),
+    spacing_mm: float = Form(3.0),
+    margin_mm: float = Form(4.0),
+    sheet_dpi: int = Form(300),
+    cut_guides: bool = Form(True),
+):
+    raw = await file.read()
+    try:
+        pil_img = validate_and_decode_image(raw, file.content_type)
+        result = generate_passport_sheet(
+            photo_img=pil_img,
+            copies=copies,
+            paper_size=paper_size,
+            photo_w_cm=photo_w_cm,
+            photo_h_cm=photo_h_cm,
+            spacing_mm=spacing_mm,
+            margin_mm=margin_mm,
+            sheet_dpi=sheet_dpi,
+            cut_guides=cut_guides,
+        )
+        return SheetGenerateResponse(**result)
+    except (ImageValidationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Sheet generation failed: {exc}") from exc
+
+
+@app.post("/ai/photo-cleanup", response_model=CleanupProcessResponse)
+async def ai_photo_cleanup(
+    file: UploadFile = File(...),
+    scratch_removal: float = Form(0.65),
+    denoise_strength: float = Form(0.45),
+    color_correction: float = Form(0.60),
+    deblur_strength: float = Form(0.50),
+    brightness: float = Form(0.0),
+    contrast: float = Form(0.0),
+):
+    raw = await file.read()
+    try:
+        pil_img = validate_and_decode_image(raw, file.content_type)
+        result = cleanup_old_photo(
+            pil_img=pil_img,
+            scratch_removal=scratch_removal,
+            denoise_strength=denoise_strength,
+            color_correction=color_correction,
+            deblur_strength=deblur_strength,
+            brightness=brightness,
+            contrast=contrast,
+        )
+        return CleanupProcessResponse(**result)
+    except ImageValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Photo cleanup failed: {exc}") from exc
