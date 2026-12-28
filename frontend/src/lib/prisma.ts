@@ -1,4 +1,8 @@
 import { PrismaClient } from "@prisma/client";
+import {
+  isVercelEnvironment,
+  resolveConfiguredDatabaseInfo,
+} from "./database-url.mjs";
 
 const DEFAULT_SERVICES = [
   {
@@ -120,18 +124,26 @@ const DEFAULT_SERVICES = [
 ];
 
 export function isPostgresDatabase(): boolean {
-  const url = (process.env.DATABASE_URL || "").trim();
-  return url.startsWith("postgres://") || url.startsWith("postgresql://");
+  const info = resolveConfiguredDatabaseInfo(process.env);
+  return info.kind === "postgres" || isVercelEnvironment(process.env);
 }
 
 function getConfiguredDatabaseUrl(): string {
-  const url = (process.env.DATABASE_URL || "").trim();
-  if (!url) {
+  const info = resolveConfiguredDatabaseInfo(process.env);
+  if (info.kind === "empty") {
     throw new Error(
       "Environment variable DATABASE_URL is not configured. Add your Neon PostgreSQL connection string in Vercel Project Settings → Environment Variables."
     );
   }
-  return url;
+  if (isVercelEnvironment(process.env) && info.kind !== "postgres") {
+    throw new Error(
+      `DATABASE_URL is configured on Vercel, but its format (${info.kind}) is not a PostgreSQL connection string starting with postgresql:// or postgres://. Copy the plain Connection String from Neon Console and update DATABASE_URL in Vercel Project Settings → Environment Variables.`
+    );
+  }
+  if (info.wasNormalized && info.kind === "postgres") {
+    process.env.DATABASE_URL = info.url;
+  }
+  return info.url;
 }
 
 const globalForPrisma = globalThis as unknown as {

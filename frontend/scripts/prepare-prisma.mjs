@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  isVercelEnvironment,
+  resolveConfiguredDatabaseInfo,
+} from "../src/lib/database-url.mjs";
 
 const frontendDir = path.resolve(import.meta.dirname, "..");
 
@@ -26,11 +30,9 @@ function loadDotEnvIfNeeded() {
 
 loadDotEnvIfNeeded();
 
-const dbUrl = (process.env.DATABASE_URL || "").trim();
-const isPostgres =
-  dbUrl.startsWith("postgres://") ||
-  dbUrl.startsWith("postgresql://") ||
-  (!dbUrl && Boolean(process.env.VERCEL));
+const dbInfo = resolveConfiguredDatabaseInfo(process.env);
+const onVercel = isVercelEnvironment(process.env);
+const isPostgres = dbInfo.kind === "postgres" || onVercel;
 
 const schemaRel = isPostgres
   ? "prisma/schema.postgres.prisma"
@@ -43,19 +45,20 @@ const prismaCli = path.join(
   process.platform === "win32" ? "prisma.cmd" : "prisma"
 );
 
-function runPrisma(args) {
+function runPrisma(args, envOverrides = {}) {
   console.log(`[prepare-prisma] ${isPostgres ? "PostgreSQL" : "SQLite"} -> prisma ${args.join(" ")}`);
+  const childEnv = { ...process.env, ...envOverrides };
   if (process.platform === "win32") {
     execFileSync("cmd.exe", ["/c", prismaCli, ...args], {
       cwd: frontendDir,
       stdio: "inherit",
-      env: process.env,
+      env: childEnv,
     });
   } else {
     execFileSync(prismaCli, args, {
       cwd: frontendDir,
       stdio: "inherit",
-      env: process.env,
+      env: childEnv,
     });
   }
 }
@@ -64,11 +67,15 @@ runPrisma(["generate", `--schema=${schemaRel}`]);
 
 const args = new Set(process.argv.slice(2));
 const shouldPush =
-  args.has("--push") ||
-  (args.has("--push-if-postgres") &&
-    isPostgres &&
-    (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://")));
+  (args.has("--push") && (dbInfo.kind === "postgres" || dbInfo.kind === "file")) ||
+  (args.has("--push-if-postgres") && isPostgres && dbInfo.kind === "postgres");
 
 if (shouldPush) {
-  runPrisma(["db", "push", `--schema=${schemaRel}`, "--skip-generate"]);
+  runPrisma(["db", "push", `--schema=${schemaRel}`, "--skip-generate"], {
+    DATABASE_URL: dbInfo.url,
+  });
+} else if (args.has("--push-if-postgres") && onVercel && dbInfo.kind !== "postgres") {
+  console.warn(
+    `[prepare-prisma] Skipping prisma db push on Vercel because DATABASE_URL format is "${dbInfo.kind}" instead of postgresql://.`
+  );
 }
