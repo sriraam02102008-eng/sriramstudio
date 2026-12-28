@@ -4,7 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     MODELS_DIR=/app/models \
-    U2NET_HOME=/app/models/u2net
+    U2NET_HOME=/app/models/u2net \
+    MPLCONFIGDIR=/tmp/matplotlib
 
 # System shared libraries required by OpenCV, MediaPipe, and ONNX Runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -32,4 +33,4 @@ RUN mkdir -p /app/models/u2net && \
 EXPOSE 80
 
 # Vercel Container Functions route HTTP on port 80 (or $PORT if overridden)
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-80} --workers 1"]
+CMD ["sh", "-c", "python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-80} --workers 1"]

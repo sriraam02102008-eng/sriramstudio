@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from app.config import DEFAULT_SEGMENTATION_MODEL, U2NET_DIR
+from app.config import DEFAULT_SEGMENTATION_MODEL, is_u2net_model_cached
 
 try:
     from rembg import new_session, remove
@@ -17,11 +17,7 @@ _SESSIONS: dict[str, object] = {}
 
 
 def is_model_cached(model_name: str = DEFAULT_SEGMENTATION_MODEL) -> bool:
-    candidates = [
-        U2NET_DIR / f"{model_name}.onnx",
-        U2NET_DIR / "models" / model_name / f"{model_name}.onnx",
-    ]
-    return any(p.exists() and p.stat().st_size > 1_000_000 for p in candidates)
+    return is_u2net_model_cached(model_name)
 
 
 def get_rembg_session(model_name: str = DEFAULT_SEGMENTATION_MODEL):

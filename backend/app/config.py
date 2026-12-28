@@ -25,6 +25,14 @@ FACE_LANDMARKER_URL = (
 )
 
 
+def is_u2net_model_cached(model_name: str = "u2net_human_seg") -> bool:
+    candidates = [
+        U2NET_DIR / f"{model_name}.onnx",
+        U2NET_DIR / "models" / model_name / f"{model_name}.onnx",
+    ]
+    return any(p.exists() and p.stat().st_size > 1_000_000 for p in candidates)
+
+
 VERCEL_PREVIEW_ORIGIN_REGEX = r"^https://sriramstudio(?:-[a-z0-9-]+)?\.vercel\.app$"
 
 

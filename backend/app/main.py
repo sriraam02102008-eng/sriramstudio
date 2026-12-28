@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
+import importlib.metadata
+import importlib.util
 import json
 import logging
 import os
+import threading
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -16,6 +19,7 @@ from app.config import (
     U2NET_DIR,
     VERCEL_PREVIEW_ORIGIN_REGEX,
     get_allowed_origins,
+    is_u2net_model_cached,
 )
 from app.schemas import (
     CleanupProcessResponse,
@@ -24,11 +28,6 @@ from app.schemas import (
     PassportProcessResponse,
     SheetGenerateResponse,
 )
-from app.services.cleanup_service import cleanup_old_photo
-from app.services.image_io import ImageValidationError, validate_and_decode_image
-from app.services.passport_service import process_passport_photo
-from app.services.segmentation_service import REMBG_AVAILABLE, is_model_cached
-from app.services.sheet_service import generate_passport_sheet
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -36,17 +35,68 @@ logging.basicConfig(
 )
 logger = logging.getLogger("sriraam.ai")
 
+_LOAD_LOCK = threading.Lock()
+_SERVICES: dict[str, object] = {}
+_WARMUP_ERROR: Optional[str] = None
+
+
+def _load_services() -> dict[str, object]:
+    """Lazily load heavy OpenCV, MediaPipe, rembg, and ReportLab modules cleanly after TCP listen."""
+    global _WARMUP_ERROR
+    if _SERVICES:
+        return _SERVICES
+    with _LOAD_LOCK:
+        if _SERVICES:
+            return _SERVICES
+        try:
+            from app.services.cleanup_service import cleanup_old_photo
+            from app.services.face_service import ensure_landmarker_model
+            from app.services.image_io import ImageValidationError, validate_and_decode_image
+            from app.services.passport_service import process_passport_photo
+            from app.services.segmentation_service import get_rembg_session
+            from app.services.sheet_service import generate_passport_sheet
+
+            ensure_landmarker_model()
+            try:
+                get_rembg_session(DEFAULT_SEGMENTATION_MODEL)
+            except Exception as exc:
+                logger.warning("Preloading %s deferred: %s", DEFAULT_SEGMENTATION_MODEL, exc)
+
+            _SERVICES.update(
+                {
+                    "cleanup_old_photo": cleanup_old_photo,
+                    "ImageValidationError": ImageValidationError,
+                    "validate_and_decode_image": validate_and_decode_image,
+                    "process_passport_photo": process_passport_photo,
+                    "generate_passport_sheet": generate_passport_sheet,
+                }
+            )
+            _WARMUP_ERROR = None
+            logger.info("AI pipeline modules warmed successfully")
+        except Exception as exc:
+            _WARMUP_ERROR = f"AI module initialization failed: {exc}"
+            logger.exception("AI pipeline warmup failed")
+            raise
+    return _SERVICES
+
+
+def _background_warmup() -> None:
+    try:
+        _load_services()
+    except Exception:
+        pass
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info(
-        "Starting SRIRAAM STUDIO AI Engine (u2net_dir=%s, rembg=%s, u2net_cached=%s, face_landmarker=%s, cors_origins=%s)",
+        "Starting SRIRAAM STUDIO AI Engine (u2net_dir=%s, u2net_cached=%s, face_landmarker=%s, cors_origins=%s)",
         U2NET_DIR,
-        REMBG_AVAILABLE,
-        is_model_cached(DEFAULT_SEGMENTATION_MODEL),
+        is_u2net_model_cached(DEFAULT_SEGMENTATION_MODEL),
         FACE_LANDMARKER_PATH.exists(),
         get_allowed_origins(),
     )
+    threading.Thread(target=_background_warmup, daemon=True).start()
     yield
     logger.info("Shutting down SRIRAAM STUDIO AI Engine")
 
@@ -63,6 +113,15 @@ app.add_middleware(
 )
 
 
+def _pkg_version(*dist_names: str) -> Optional[str]:
+    for name in dist_names:
+        try:
+            return importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return None
+
+
 @app.get("/")
 def root_info():
     return {
@@ -77,54 +136,48 @@ def root_info():
 def health_check():
     notes: list[str] = []
 
-    try:
-        import cv2
-        cv_ok = True
-        cv_ver = cv2.__version__
-    except Exception:
-        cv_ok = False
-        cv_ver = None
+    cv_ok = importlib.util.find_spec("cv2") is not None
+    cv_ver = (
+        _pkg_version("opencv-contrib-python", "opencv-contrib-python-headless", "opencv-python-headless")
+        if cv_ok
+        else None
+    )
+    if not cv_ok:
         notes.append("OpenCV (cv2) is missing.")
 
-    try:
-        import mediapipe as mp
-        mp_ok = True
-        mp_ver = getattr(mp, "__version__", "installed")
-    except Exception:
-        mp_ok = False
-        mp_ver = None
+    mp_ok = importlib.util.find_spec("mediapipe") is not None
+    mp_ver = _pkg_version("mediapipe") if mp_ok else None
+    if not mp_ok:
         notes.append("MediaPipe is not installed; falling back to OpenCV Haar detection.")
 
-    try:
-        import onnxruntime
-        ort_ok = True
-    except Exception:
-        ort_ok = False
+    rembg_ok = importlib.util.find_spec("rembg") is not None
+    if not rembg_ok:
+        notes.append("rembg is missing.")
+
+    ort_ok = importlib.util.find_spec("onnxruntime") is not None
+    if not ort_ok:
         notes.append("ONNX Runtime is not installed.")
 
-    try:
-        import PIL
-        pil_ok = True
-    except Exception:
-        pil_ok = False
+    pil_ok = importlib.util.find_spec("PIL") is not None
+    if not pil_ok:
         notes.append("Pillow is missing.")
 
-    try:
-        import reportlab
-        rl_ok = True
-    except Exception:
-        rl_ok = False
+    rl_ok = importlib.util.find_spec("reportlab") is not None
+    if not rl_ok:
         notes.append("ReportLab is missing; PDF export requires reportlab.")
 
     fl_ok = FACE_LANDMARKER_PATH.exists()
     if mp_ok and not fl_ok:
         notes.append("MediaPipe face_landmarker.task not yet downloaded (downloads automatically on first face pass).")
 
-    seg_cached = is_model_cached(DEFAULT_SEGMENTATION_MODEL)
-    if REMBG_AVAILABLE and not seg_cached:
+    seg_cached = is_u2net_model_cached(DEFAULT_SEGMENTATION_MODEL)
+    if rembg_ok and not seg_cached:
         notes.append(f"Segmentation model {DEFAULT_SEGMENTATION_MODEL}.onnx not yet cached.")
 
-    status = "ok" if (cv_ok and pil_ok and REMBG_AVAILABLE and ort_ok) else "degraded"
+    if _WARMUP_ERROR:
+        notes.append(_WARMUP_ERROR)
+
+    status = "ok" if (cv_ok and pil_ok and rembg_ok and ort_ok and not _WARMUP_ERROR) else "degraded"
 
     return HealthResponse(
         status=status,
@@ -135,7 +188,7 @@ def health_check():
             mediapipe=mp_ok,
             mediapipe_version=mp_ver,
             face_landmarker_model=fl_ok,
-            rembg=REMBG_AVAILABLE,
+            rembg=rembg_ok,
             onnxruntime=ort_ok,
             u2net_human_seg_cached=seg_cached,
             pillow=pil_ok,
@@ -179,6 +232,11 @@ async def ai_passport_process(
             raise HTTPException(status_code=400, detail="Invalid manual_crop_json format.") from exc
 
     raw = await file.read()
+    services = _load_services()
+    ImageValidationError = services["ImageValidationError"]
+    validate_and_decode_image = services["validate_and_decode_image"]
+    process_passport_photo = services["process_passport_photo"]
+
     try:
         pil_img = validate_and_decode_image(raw, file.content_type)
         result = process_passport_photo(
@@ -227,6 +285,11 @@ async def ai_multiple_sheet(
     cut_guides: bool = Form(True),
 ):
     raw = await file.read()
+    services = _load_services()
+    ImageValidationError = services["ImageValidationError"]
+    validate_and_decode_image = services["validate_and_decode_image"]
+    generate_passport_sheet = services["generate_passport_sheet"]
+
     try:
         pil_img = validate_and_decode_image(raw, file.content_type)
         result = generate_passport_sheet(
@@ -266,6 +329,11 @@ async def ai_photo_cleanup(
     contrast: float = Form(0.0),
 ):
     raw = await file.read()
+    services = _load_services()
+    ImageValidationError = services["ImageValidationError"]
+    validate_and_decode_image = services["validate_and_decode_image"]
+    cleanup_old_photo = services["cleanup_old_photo"]
+
     try:
         pil_img = validate_and_decode_image(raw, file.content_type)
         result = cleanup_old_photo(
