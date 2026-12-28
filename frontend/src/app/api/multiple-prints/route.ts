@@ -130,6 +130,8 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    const includeInlineData = Boolean(process.env.VERCEL);
+
     return NextResponse.json({
       success: true,
       jobId: job.id,
@@ -146,6 +148,14 @@ export async function POST(req: NextRequest) {
       previewUrl: fileToPrivateUrl(sheetJpgPaths[0]),
       sheetUrls: sheetJpgPaths.map((p) => fileToPrivateUrl(p)),
       pdfUrl: fileToPrivateUrl(savedPdf.relPath),
+      ...(includeInlineData
+        ? {
+            sheetDataUrls: sheet.sheet_jpegs_base64.map(
+              (b64) => `data:image/jpeg;base64,${b64}`
+            ),
+            pdfDataUrl: `data:application/pdf;base64,${sheet.pdf_base64}`,
+          }
+        : {}),
     });
   } catch (err) {
     if (err instanceof PythonAiError) {

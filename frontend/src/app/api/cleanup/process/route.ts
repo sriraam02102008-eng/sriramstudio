@@ -148,6 +148,8 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const includeInlineData = Boolean(process.env.VERCEL);
+
     return NextResponse.json({
       success: true,
       jobId: job.id,
@@ -157,6 +159,12 @@ export async function POST(req: NextRequest) {
       originalUrl: fileToPrivateUrl(job.originalPath),
       jpegUrl: fileToPrivateUrl(job.processedPath),
       pngUrl: fileToPrivateUrl(job.secondaryPath),
+      ...(includeInlineData
+        ? {
+            jpegDataUrl: `data:image/jpeg;base64,${aiRes.jpeg_base64}`,
+            pngDataUrl: `data:image/png;base64,${aiRes.png_base64}`,
+          }
+        : {}),
     });
   } catch (err) {
     if (err instanceof PythonAiError) {

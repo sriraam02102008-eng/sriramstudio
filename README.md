@@ -49,3 +49,25 @@ npm.cmd run dev
 ```
 
 Open **http://localhost:3000** in Chrome/Edge.
+
+## Deploying Backend to Render (Python FastAPI AI Engine)
+
+The `backend/` service includes [render.yaml](render.yaml) and [backend/Dockerfile](backend/Dockerfile) with OpenCV, MediaPipe, and `rembg` (`u2net_human_seg`) pre-cached:
+
+1. Create a **New Blueprint** (or **Docker Web Service** with Root Directory `backend`) on Render pointing to this GitHub repository.
+2. Select **Standard (2 GB RAM CPU)** plan so `u2net_human_seg.onnx` + `PyMatting` run without memory issues.
+3. Set Render Environment Variables:
+   - `ALLOWED_ORIGINS` = `https://sriramstudio.vercel.app`
+   - `U2NET_HOME` = `/app/models/u2net`
+4. Verify `GET https://<your-render-service>.onrender.com/api/health` returns `"status": "ok"`.
+
+## Deploying Frontend to Vercel (with Neon PostgreSQL + Render AI)
+
+Because this repository keeps `frontend/` (Next.js) and `backend/` (Python FastAPI AI Engine) separate:
+
+1. Create a **Neon PostgreSQL** database and copy its pooled connection string (`DATABASE_URL`).
+2. In your Vercel Project **Settings → Build and Deployment → Root Directory**, set **Root Directory** to `frontend` and **Framework Preset** to **Next.js**.
+3. In Vercel Project **Settings → Environment Variables**, add:
+   - `DATABASE_URL` = `postgresql://USER:PASSWORD@HOST/neondb?sslmode=require`
+   - `PYTHON_AI_URL` = `https://<your-render-service>.onrender.com`
+4. Click **Redeploy** — the build automatically generates the PostgreSQL Prisma client and runs `prisma db push` against your Neon database.

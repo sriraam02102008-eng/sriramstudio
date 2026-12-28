@@ -9,6 +9,7 @@ const MIME_MAP: Record<string, string> = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".pdf": "application/pdf",
+  ".json": "application/json",
   ".db": "application/octet-stream",
 };
 

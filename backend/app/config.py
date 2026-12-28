@@ -6,7 +6,8 @@ PROJECT_ROOT = BACKEND_ROOT.parent
 MODELS_DIR = BACKEND_ROOT / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
-U2NET_DIR = MODELS_DIR / "u2net"
+_env_u2net = os.getenv("U2NET_HOME", "").strip()
+U2NET_DIR = Path(_env_u2net) if _env_u2net else (MODELS_DIR / "u2net")
 U2NET_DIR.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("U2NET_HOME", str(U2NET_DIR))
 
@@ -15,6 +16,22 @@ FACE_LANDMARKER_URL = (
     "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
     "face_landmarker/float16/1/face_landmarker.task"
 )
+
+
+def get_allowed_origins() -> list[str]:
+    defaults = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://sriramstudio.vercel.app",
+    ]
+    raw = os.getenv("ALLOWED_ORIGINS", "") or os.getenv("FRONTEND_URL", "")
+    extra = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    merged: list[str] = []
+    for origin in defaults + extra:
+        if origin not in merged:
+            merged.append(origin)
+    return merged
+
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}

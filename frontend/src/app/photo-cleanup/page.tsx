@@ -14,6 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import { BeforeAfterCompare } from "@/components/BeforeAfterCompare";
+import { prepareUploadForRuntime } from "@/lib/cloud-image";
 
 interface CleanupParams {
   scratchRemoval: number;
@@ -32,6 +33,8 @@ interface CleanupResult {
   originalUrl: string;
   jpegUrl: string;
   pngUrl: string;
+  jpegDataUrl?: string;
+  pngDataUrl?: string;
 }
 
 export default function PhotoCleanupPage() {
@@ -71,10 +74,14 @@ export default function PhotoCleanupPage() {
     setError(null);
     try {
       const fd = new FormData();
-      if (isReprocess && result?.jobId) {
+      if (isReprocess && result?.jobId && !file) {
         fd.append("reprocessJobId", result.jobId);
       } else if (file) {
-        fd.append("file", file);
+        const uploadFile = await prepareUploadForRuntime(file);
+        fd.append("file", uploadFile);
+        if (isReprocess && result?.jobId) {
+          fd.append("reprocessJobId", result.jobId);
+        }
       }
       fd.append("scratchRemoval", String(params.scratchRemoval));
       fd.append("denoiseStrength", String(params.denoiseStrength));
@@ -325,8 +332,8 @@ export default function PhotoCleanupPage() {
             ) : (
               <div className="space-y-4">
                 <BeforeAfterCompare
-                  beforeUrl={result.originalUrl}
-                  afterUrl={result.jpegUrl}
+                  beforeUrl={preview || result.originalUrl}
+                  afterUrl={result.jpegDataUrl || result.jpegUrl}
                   beforeLabel="Original Damaged Photo"
                   afterLabel="Restored Clean Photo"
                 />
@@ -345,14 +352,16 @@ export default function PhotoCleanupPage() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <a
-                    href={`${result.jpegUrl}?download=1&name=restored-${result.jobId}.jpg`}
+                    href={result.jpegDataUrl || `${result.jpegUrl}?download=1&name=restored-${result.jobId}.jpg`}
+                    download={`restored-${result.jobId}.jpg`}
                     className="btn-accent flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-5 text-xs uppercase tracking-wider"
                   >
                     <Download className="h-4 w-4" />
                     Download High-Quality JPEG
                   </a>
                   <a
-                    href={`${result.pngUrl}?download=1&name=restored-${result.jobId}.png`}
+                    href={result.pngDataUrl || `${result.pngUrl}?download=1&name=restored-${result.jobId}.png`}
+                    download={`restored-${result.jobId}.png`}
                     className="flex min-h-[50px] items-center justify-center gap-2 rounded-xl border px-5 text-xs font-bold uppercase tracking-wider hover:border-[var(--accent)]"
                     style={{ borderColor: "var(--border-subtle)" }}
                   >

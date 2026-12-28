@@ -10,6 +10,7 @@ from app.config import (
     DEFAULT_PASSPORT_WIDTH_CM,
     DEFAULT_SEGMENTATION_MODEL,
     FACE_LANDMARKER_PATH,
+    get_allowed_origins,
 )
 from app.schemas import (
     CleanupProcessResponse,
@@ -28,14 +29,24 @@ app = FastAPI(title="SRIRAAM STUDIO AI Engine", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=get_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
 
+@app.get("/")
+def root_info():
+    return {
+        "service": "SRIRAAM STUDIO AI Engine",
+        "status": "online",
+        "health": "/api/health",
+    }
+
+
 @app.get("/health", response_model=HealthResponse)
+@app.get("/api/health", response_model=HealthResponse)
 def health_check():
     notes: list[str] = []
 

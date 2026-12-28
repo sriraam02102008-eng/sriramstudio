@@ -14,6 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useStudio } from "@/components/StudioContext";
+import { prepareUploadForRuntime } from "@/lib/cloud-image";
 
 interface RecentJob {
   id: string;
@@ -41,6 +42,8 @@ interface SheetResult {
   previewUrl: string;
   sheetUrls: string[];
   pdfUrl: string;
+  sheetDataUrls?: string[];
+  pdfDataUrl?: string;
 }
 
 function MultiplePrintsContent() {
@@ -70,6 +73,24 @@ function MultiplePrintsContent() {
   const [sheet, setSheet] = useState<SheetResult | null>(null);
 
   useEffect(() => {
+    if (initialJobId && typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem(`sriraam_job_${initialJobId}`);
+        if (cached && cached.startsWith("data:image/")) {
+          fetch(cached)
+            .then((r) => r.blob())
+            .then((blob) => {
+              const f = new File([blob], `passport-${initialJobId}.png`, {
+                type: blob.type || "image/png",
+              });
+              setUploadedFile(f);
+              setUploadPreview(cached);
+            })
+            .catch(() => {});
+        }
+      } catch {}
+    }
+
     fetch("/api/history?limit=12")
       .then((r) => (r.ok ? r.json() : { jobs: [] }))
       .then((d) => {
@@ -97,7 +118,8 @@ function MultiplePrintsContent() {
     try {
       const fd = new FormData();
       if (uploadedFile) {
-        fd.append("file", uploadedFile);
+        const uploadFile = await prepareUploadForRuntime(uploadedFile);
+        fd.append("file", uploadFile);
       } else {
         fd.append("sourceJobId", selectedJobId);
       }
@@ -416,8 +438,8 @@ function MultiplePrintsContent() {
             ) : (
               <div className="space-y-4">
                 <div className="space-y-4">
-                  {sheet.sheetUrls.map((url, idx) => (
-                    <div key={url} className="overflow-hidden rounded-2xl border bg-neutral-900 p-3" style={{ borderColor: "var(--border-subtle)" }}>
+                  {(sheet.sheetDataUrls || sheet.sheetUrls).map((url, idx) => (
+                    <div key={`${idx}-${url.slice(0, 48)}`} className="overflow-hidden rounded-2xl border bg-neutral-900 p-3" style={{ borderColor: "var(--border-subtle)" }}>
                       {sheet.pagesCount > 1 && (
                         <div className="mb-2 text-xs font-bold text-[var(--text-secondary)]">
                           Page {idx + 1} of {sheet.pagesCount}
@@ -434,14 +456,16 @@ function MultiplePrintsContent() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <a
-                    href={`${sheet.sheetUrls[0]}?download=1&name=sheet-${sheet.paperSize}-${sheet.copiesRequested}.jpg`}
+                    href={(sheet.sheetDataUrls && sheet.sheetDataUrls[0]) || `${sheet.sheetUrls[0]}?download=1&name=sheet-${sheet.paperSize}-${sheet.copiesRequested}.jpg`}
+                    download={`sheet-${sheet.paperSize}-${sheet.copiesRequested}.jpg`}
                     className="btn-accent flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-5 text-xs uppercase tracking-wider"
                   >
                     <ImageIcon className="h-4 w-4" />
                     Download High-Res JPEG
                   </a>
                   <a
-                    href={`${sheet.pdfUrl}?download=1&name=sheet-${sheet.paperSize}-${sheet.copiesRequested}.pdf`}
+                    href={sheet.pdfDataUrl || `${sheet.pdfUrl}?download=1&name=sheet-${sheet.paperSize}-${sheet.copiesRequested}.pdf`}
+                    download={`sheet-${sheet.paperSize}-${sheet.copiesRequested}.pdf`}
                     className="flex min-h-[50px] items-center justify-center gap-2 rounded-xl border px-5 text-xs font-bold uppercase tracking-wider hover:border-[var(--accent)]"
                     style={{ borderColor: "var(--border-subtle)" }}
                   >

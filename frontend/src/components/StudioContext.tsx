@@ -26,9 +26,11 @@ export interface StudioSettingsData {
 
 export interface HealthData {
   ok: boolean;
-  database: { online: boolean; error?: string };
+  database: { online: boolean; provider?: string; error?: string };
   aiEngine: {
     online: boolean;
+    mode?: "cloud" | "local";
+    configured?: boolean;
     error?: string;
     data?: {
       status?: string;

@@ -1,5 +1,21 @@
+export function isCloudRuntime(): boolean {
+  const url = (process.env.PYTHON_AI_URL || "").trim();
+  const pointsToLocal =
+    !url || url.includes("127.0.0.1") || url.includes("localhost");
+  return Boolean(process.env.VERCEL) || !pointsToLocal;
+}
+
+export function isAiUrlConfigured(): boolean {
+  if (process.env.PYTHON_AI_URL?.trim()) return true;
+  return !process.env.VERCEL;
+}
+
 export function getPythonAiUrl(): string {
-  return (process.env.PYTHON_AI_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const configured = process.env.PYTHON_AI_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, "");
+  }
+  return "http://127.0.0.1:8000";
 }
 
 export class PythonAiError extends Error {
@@ -15,6 +31,13 @@ export async function callPythonForm<T>(
   formData: FormData,
   timeoutMs = 120_000
 ): Promise<T> {
+  if (process.env.VERCEL && !process.env.PYTHON_AI_URL?.trim()) {
+    throw new PythonAiError(
+      "AI Engine URL (PYTHON_AI_URL) is not configured in Vercel Environment Variables yet.",
+      503
+    );
+  }
+
   const url = `${getPythonAiUrl()}${endpoint}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -45,7 +68,16 @@ export async function callPythonForm<T>(
       throw err;
     }
     if (err instanceof Error && err.name === "AbortError") {
-      throw new PythonAiError("AI photo processing timed out. Please try again with a smaller photo.", 504);
+      throw new PythonAiError(
+        "AI photo processing timed out. Please try again with a smaller photo.",
+        504
+      );
+    }
+    if (isCloudRuntime()) {
+      throw new PythonAiError(
+        "AI Engine is waking up or unreachable at PYTHON_AI_URL. Please wait a few seconds and try again.",
+        503
+      );
     }
     throw new PythonAiError(
       "Python AI Engine is offline. Please start the backend server (port 8000) via start-studio.bat.",
@@ -58,25 +90,50 @@ export async function callPythonForm<T>(
 
 export async function checkPythonHealth(): Promise<{
   online: boolean;
+  mode: "cloud" | "local";
+  configured: boolean;
   data?: Record<string, unknown>;
   error?: string;
 }> {
-  const url = `${getPythonAiUrl()}/health`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
-    if (!res.ok) {
-      return { online: false, error: `Status ${res.status}` };
-    }
-    const data = (await res.json()) as Record<string, unknown>;
-    return { online: true, data };
-  } catch {
+  const mode: "cloud" | "local" = isCloudRuntime() ? "cloud" : "local";
+
+  if (process.env.VERCEL && !process.env.PYTHON_AI_URL?.trim()) {
     return {
       online: false,
-      error: "Python AI service is not running on http://127.0.0.1:8000",
+      mode: "cloud",
+      configured: false,
+      error: "PYTHON_AI_URL is not set in Vercel Environment Variables.",
     };
-  } finally {
-    clearTimeout(timer);
   }
+
+  const base = getPythonAiUrl();
+  const candidates = [`${base}/api/health`, `${base}/health`];
+  let lastError =
+    mode === "cloud"
+      ? "Cloud Python AI service is unreachable or waking up."
+      : "Python AI service is not running on http://127.0.0.1:8000";
+
+  for (const url of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        return { online: true, mode, configured: true, data };
+      }
+      lastError = `AI health check returned status ${res.status}`;
+    } catch {
+      // Try fallback endpoint
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    online: false,
+    mode,
+    configured: true,
+    error: lastError,
+  };
 }

@@ -21,6 +21,7 @@ import {
 import { BeforeAfterCompare } from "@/components/BeforeAfterCompare";
 import { useStudio } from "@/components/StudioContext";
 import { WebcamCaptureModal } from "@/components/WebcamCaptureModal";
+import { prepareUploadForRuntime } from "@/lib/cloud-image";
 import { LABELS } from "@/lib/i18n";
 
 interface PassportEditorProps {
@@ -59,6 +60,10 @@ interface ProcessResult {
   jpegUrl: string;
   pngUrl: string;
   fullResUrl: string;
+  previewDataUrl?: string;
+  jpegDataUrl?: string;
+  pngDataUrl?: string;
+  fullResDataUrl?: string;
 }
 
 export function PassportEditor({ mode }: PassportEditorProps) {
@@ -149,10 +154,14 @@ export function PassportEditor({ mode }: PassportEditorProps) {
     setError(null);
     try {
       const fd = new FormData();
-      if (isReprocess && result?.jobId) {
+      if (isReprocess && result?.jobId && !selectedFile) {
         fd.append("reprocessJobId", result.jobId);
       } else if (selectedFile) {
-        fd.append("file", selectedFile);
+        const uploadFile = await prepareUploadForRuntime(selectedFile);
+        fd.append("file", uploadFile);
+        if (isReprocess && result?.jobId) {
+          fd.append("reprocessJobId", result.jobId);
+        }
       }
       fd.append("mode", mode);
       fd.append("widthCm", String(widthCm));
@@ -181,6 +190,14 @@ export function PassportEditor({ mode }: PassportEditorProps) {
       }
       const typed = json as ProcessResult;
       setResult(typed);
+      if (typed.fullResDataUrl && typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem(
+            `sriraam_job_${typed.jobId}`,
+            typed.fullResDataUrl
+          );
+        } catch {}
+      }
       if (!params.useManualCrop && typed.cropBoxNorm) {
         setParams((prev) => ({ ...prev, cropBox: typed.cropBoxNorm }));
       }
@@ -645,8 +662,8 @@ export function PassportEditor({ mode }: PassportEditorProps) {
                 )}
 
                 <BeforeAfterCompare
-                  beforeUrl={result.originalUrl}
-                  afterUrl={result.previewUrl}
+                  beforeUrl={localPreviewUrl || result.originalUrl}
+                  afterUrl={result.previewDataUrl || result.previewUrl}
                   beforeLabel="Original Camera Photo"
                   afterLabel={mode === "white" ? "White BG Passport" : "Processed Passport"}
                 />
@@ -682,14 +699,16 @@ export function PassportEditor({ mode }: PassportEditorProps) {
                 {/* Download & Multiple Sheet Actions */}
                 <div className="grid gap-2.5 pt-2 sm:grid-cols-2 lg:grid-cols-4">
                   <a
-                    href={`${result.jpegUrl}?download=1&name=passport-${result.jobId}.jpg`}
+                    href={result.jpegDataUrl || `${result.jpegUrl}?download=1&name=passport-${result.jobId}.jpg`}
+                    download={`passport-${result.jobId}.jpg`}
                     className="btn-accent flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 text-xs"
                   >
                     <Download className="h-4 w-4" />
                     {LABELS.downloadJpeg.en}
                   </a>
                   <a
-                    href={`${result.pngUrl}?download=1&name=passport-${result.jobId}.png`}
+                    href={result.pngDataUrl || `${result.pngUrl}?download=1&name=passport-${result.jobId}.png`}
+                    download={`passport-${result.jobId}.png`}
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-4 text-xs font-bold hover:border-[var(--accent)]"
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
@@ -697,7 +716,8 @@ export function PassportEditor({ mode }: PassportEditorProps) {
                     {LABELS.downloadPng.en}
                   </a>
                   <a
-                    href={`${result.fullResUrl}?download=1&name=passport-full-${result.jobId}.png`}
+                    href={result.fullResDataUrl || `${result.fullResUrl}?download=1&name=passport-full-${result.jobId}.png`}
+                    download={`passport-full-${result.jobId}.png`}
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-4 text-xs font-bold hover:border-[var(--accent)]"
                     style={{ borderColor: "var(--border-subtle)" }}
                   >

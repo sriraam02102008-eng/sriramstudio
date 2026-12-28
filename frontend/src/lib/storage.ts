@@ -16,6 +16,9 @@ export function getStorageRoot(): string {
   if (configured && configured.trim().length > 0) {
     return path.resolve(configured);
   }
+  if (process.env.VERCEL) {
+    return "/tmp/sriraam-storage";
+  }
   return path.resolve(process.cwd(), "..", "storage");
 }
 
@@ -23,6 +26,9 @@ export function getDataRoot(): string {
   const configured = process.env.SRIRAAM_DATA_DIR;
   if (configured && configured.trim().length > 0) {
     return path.resolve(configured);
+  }
+  if (process.env.VERCEL) {
+    return "/tmp";
   }
   return path.resolve(process.cwd(), "..", "data");
 }

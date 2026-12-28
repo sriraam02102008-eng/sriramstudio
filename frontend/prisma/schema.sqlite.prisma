@@ -1,0 +1,130 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Customer {
+  id               String       @id @default(cuid())
+  name             String
+  phone            String       @unique
+  address          String?
+  notes            String?
+  registrationDate DateTime     @default(now())
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  photoJobs        PhotoJob[]
+  printOrders      PrintOrder[]
+}
+
+model PhotoJob {
+  id                String   @id @default(cuid())
+  customerId        String?
+  customer          Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  customerName      String?
+  customerPhone     String?
+
+  serviceType       String
+  status            String   @default("COMPLETED")
+  originalFilename  String
+  originalPath      String
+  processedFilename String?
+  processedPath     String?
+  secondaryPath     String?
+  fullResPath       String?
+
+  widthCm           Float    @default(3.05)
+  heightCm          Float    @default(4.05)
+  dpi               Int      @default(200)
+  pixelWidth        Int      @default(240)
+  pixelHeight       Int      @default(319)
+  outputFormat      String   @default("JPEG+PNG")
+  copies            Int      @default(1)
+  paperSize         String?
+  backgroundColor   String?
+
+  faceDetected      Boolean  @default(false)
+  tiltDegrees       Float?
+  alignmentApplied  Boolean  @default(false)
+  warningMessage    String?
+  metadataJson      String?
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([serviceType, status, createdAt])
+  @@index([createdAt])
+}
+
+model PrintOrder {
+  id               String    @id @default(cuid())
+  orderNumber      String    @unique
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  customerName     String
+  customerPhone    String
+  orderDate        DateTime  @default(now())
+  printType        String
+  printSize        String
+  copies           Int       @default(1)
+  pricePerCopy     Float     @default(0)
+  totalAmount      Float     @default(0)
+  advancePayment   Float     @default(0)
+  remainingBalance Float     @default(0)
+  paymentStatus    String    @default("UNPAID")
+  orderStatus      String    @default("PENDING")
+  notes            String?
+  photoJobId       String?
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([orderDate])
+  @@index([paymentStatus, orderStatus])
+}
+
+model StudioSettings {
+  id                Int      @id @default(1)
+  shopName          String   @default("SRIRAAM STUDIO")
+  shopTagline       String   @default("Photography & Instant Print Studio")
+  shopAddress       String   @default("")
+  contactNumber     String   @default("")
+  logoPath          String?
+
+  defaultWidthCm    Float    @default(3.05)
+  defaultHeightCm   Float    @default(4.05)
+  defaultDpi        Int      @default(200)
+  defaultPaperSize  String   @default("4x6")
+  defaultBgColor    String   @default("#FFFFFF")
+  imageQuality      Int      @default(95)
+  autoSaveJobs      Boolean  @default(true)
+  themePreference   String   @default("dark")
+  languageMode      String   @default("bilingual")
+  segmentationModel String   @default("u2net_human_seg")
+  maxStorageMb      Int      @default(2048)
+
+  updatedAt         DateTime @updatedAt
+}
+
+model ServiceRecord {
+  id         String   @id @default(cuid())
+  slug       String   @unique
+  titleEn    String
+  titleTa    String
+  subtitleEn String
+  category   String
+  isActive   Boolean  @default(true)
+  comingSoon Boolean  @default(false)
+  route      String
+  imagePath  String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}

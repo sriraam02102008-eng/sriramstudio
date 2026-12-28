@@ -89,6 +89,8 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
   }, [searchOpen, searchQuery]);
 
   const aiOnline = health?.aiEngine?.online ?? false;
+  const aiMode = health?.aiEngine?.mode ?? "local";
+  const aiConfigured = health?.aiEngine?.configured ?? true;
   const dbOnline = health?.database?.online ?? true;
 
   return (
@@ -233,7 +235,15 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                   {aiOnline ? "AI Engine Ready" : "AI Engine Offline"}
                 </div>
                 <div className="truncate text-[11px] text-[var(--text-secondary)]">
-                  {aiOnline ? "OpenCV + rembg live" : "Start port 8000 backend"}
+                  {aiOnline
+                    ? aiMode === "cloud"
+                      ? "Render AI + rembg live"
+                      : "OpenCV + rembg live"
+                    : !aiConfigured
+                    ? "Set PYTHON_AI_URL in Vercel"
+                    : aiMode === "cloud"
+                    ? "Render backend unreachable"
+                    : "Start port 8000 backend"}
                 </div>
               </div>
             )}
@@ -360,16 +370,30 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                   <div className="space-y-2 text-xs">
                     <div className="rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)" }}>
                       <div className="font-semibold">
-                        Database: {dbOnline ? "Connected (SQLite)" : "Error"}
+                        Database:{" "}
+                        {dbOnline
+                          ? `Connected (${health?.database?.provider === "postgresql" ? "Neon PostgreSQL" : "SQLite"})`
+                          : "Disconnected"}
                       </div>
+                      {!dbOnline && health?.database?.error && (
+                        <p className="mt-1 text-red-400">{health.database.error}</p>
+                      )}
                     </div>
                     <div className="rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)" }}>
                       <div className="font-semibold">
-                        AI Vision Engine: {aiOnline ? "Online (Port 8000)" : "Offline"}
+                        AI Vision Engine:{" "}
+                        {aiOnline
+                          ? aiMode === "cloud"
+                            ? "Online (Render Cloud)"
+                            : "Online (Port 8000)"
+                          : "Offline"}
                       </div>
                       {!aiOnline && (
                         <p className="mt-1 text-[var(--text-secondary)]">
-                          Run start-studio.bat or start FastAPI uvicorn on port 8000 for photo processing.
+                          {health?.aiEngine?.error ||
+                            (aiMode === "cloud"
+                              ? "Set PYTHON_AI_URL in Vercel Environment Variables to your Render FastAPI URL."
+                              : "Run start-studio.bat or start FastAPI uvicorn on port 8000 for photo processing.")}
                         </p>
                       )}
                     </div>

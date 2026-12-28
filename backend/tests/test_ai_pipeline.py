@@ -4,6 +4,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 import pytest
 
+from fastapi.testclient import TestClient
+
+from app.main import app
 from app.services.cleanup_service import cleanup_old_photo
 from app.services.image_io import ImageValidationError, validate_and_decode_image
 from app.services.passport_service import process_passport_photo
@@ -123,3 +126,18 @@ def test_wide_portrait_preserves_full_head_and_shoulders():
     assert crop["y"] <= 0.12
     # Crop bottom must include generous shoulder region well past chin (y=0.53)
     assert crop["y"] + crop["h"] >= 0.78
+
+
+def test_api_health_and_vercel_cors():
+    client = TestClient(app)
+    r_health = client.get("/api/health", headers={"Origin": "https://sriramstudio.vercel.app"})
+    assert r_health.status_code == 200
+    assert r_health.headers.get("access-control-allow-origin") == "https://sriramstudio.vercel.app"
+    body = r_health.json()
+    assert body["status"] == "ok"
+    assert body["models"]["opencv"] is True
+    assert body["models"]["rembg"] is True
+
+    r_legacy = client.get("/health")
+    assert r_legacy.status_code == 200
+    assert r_legacy.json()["service"] == "SRIRAAM STUDIO AI Engine"
